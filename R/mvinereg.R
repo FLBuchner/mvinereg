@@ -73,7 +73,8 @@ mvinereg <- function(formula, data, family_set = "parametric", selcrit = "bic",
   var_types <- rep("c", d + p)
   var_types[sapply(mfx, is.ordered)] <- "d"
 
-  # prepare fit controls (little hack calling bicop() for all checks)
+  # Use bicop() to leverage its comprehensive parameter validation
+  # rather than duplicating validation logic here
   arg <- list(
     data = t(c(0.5, 0.5)),
     family_set = family_set,

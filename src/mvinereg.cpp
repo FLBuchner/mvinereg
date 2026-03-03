@@ -109,13 +109,8 @@ select_cdvine_cpp(const Eigen::MatrixXd& data,
 
   // make results R-compatible -------------------------------
   Rcpp::List vinecop_r;
-  // rank ensures that vars are 1, ..., p_sel
-  // std::vector<size_t> response_vars(d);
-  // std::iota(response_vars.begin(), response_vars.end(), 0);
   auto response_vars = selector.get_vine_order();
-  // auto order = tools_stl::cat(static_cast<size_t>(0), selected_vars);
   auto order = tools_stl::cat(response_vars, selected_vars);
-  // CD-vine structure array
   
   auto rank_order = tools_stl::rank(order);
 
@@ -139,7 +134,7 @@ select_cdvine_cpp(const Eigen::MatrixXd& data,
   
   TriangularArray<size_t> t_array(rows);
 
-  auto new_struct = RVineStructure(rank_order, t_array, false, true); // Need RVineStructure !!!
+  auto new_struct = RVineStructure(rank_order, t_array, false, true);
   
   auto sv = selected_vars;
   std::sort(sv.begin(), sv.end());

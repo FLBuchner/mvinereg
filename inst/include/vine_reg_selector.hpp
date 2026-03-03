@@ -174,7 +174,7 @@ inline void CDVineRegSelector::select_model()
         fit_ = std::move(new_fit);
       }
     };
-    pool.map(fit_replace_if_better, old_fit.remaining_vars); // is this even needed?
+    pool.map(fit_replace_if_better, old_fit.remaining_vars);
     pool.wait();
 
     if (fit_.selected_vars == old_fit.selected_vars)
@@ -402,7 +402,6 @@ void CDVineRegSelector::update_hfuncs(VineFitTemporaries& fit,
                                       size_t t, size_t r,
                                       const Eigen::MatrixXd& u_e) const
 {
-  // this->update_hfunc1(fit, t, r, u_e);
   this->update_hfunc2(fit, t, r, u_e);
 }
 
