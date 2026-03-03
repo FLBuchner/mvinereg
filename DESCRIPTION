@@ -1,18 +1,18 @@
 Package: mvinereg
 Type: Package
-Title: Multivariate Vine Regression
+Title: Multivariate Vine Regression using fork vine copulas
 Version: 0.1.0
 Authors@R: c(
         person("Ferdinand", "Buchner",, "f.buchner@tum.de", role = c("aut", "cre"))
         )
 Maintainer: Ferdinand Buchner <f.buchner@tum.de>
 Description: 
-  Implements multivariate vine regression models with
+  Implements multivariate fork vine regression models with
   parametric or nonparametric pair-copulas.
 License: GPL-3
 Imports: 
-  rvinecopulib (>= 0.6.1.1.2), 
-  kde1d (>= 1.0.2),
+  rvinecopulib (>= 0.7.3.1.0), 
+  kde1d (>= 1.1.1),
   Rcpp,
   assertthat
 LinkingTo: 

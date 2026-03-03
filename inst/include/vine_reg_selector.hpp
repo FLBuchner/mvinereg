@@ -191,13 +191,12 @@ inline void CDVineRegSelector::select_model()
   pool.join();
   controls_.set_num_threads(num_threads);
   
-  // Fit vine for response variables
+  // Fit an R-vine copula to pseudo data
   Eigen::MatrixXd pseudo_dat(data_.rows(), d_);
   for (size_t r = 0; r < d_; r++) {
     pseudo_dat.col(r) = fit_.cfit.hfunc2[r];
   }
   
-  // I want to fit an R-vine copula to pseudo data
   std::vector<std::string> vt(d_, "c");
   vinecop_.set_var_types(vt);
   vinecop_.select(pseudo_dat, vine_controls_);
@@ -356,22 +355,6 @@ inline void CDVineRegSelector::update_hfunc1(VineFitTemporaries& fit,
     }
   }
 }
-
-// inline void CDVineRegSelector::update_hfunc1(VineFitTemporaries& fit,
-//                                              size_t t, size_t r,
-//                                              const Eigen::MatrixXd& u_e) const
-// {
-//   if (p_ == t + 1) // selection is complete
-//     return;
-//   fit.hfunc1[t + 1] = fit.pcs[t].hfunc1(u_e);
-//   if (fit.hfunc1_sub[t].size()) { // second variable is discrete
-//     auto u_e_sub = u_e;
-//     u_e_sub.col(1) = u_e.col(3);
-//     fit.hfunc1_sub[t + 1] = fit.pcs[t].hfunc1(u_e_sub);
-//   } else {
-//     fit.hfunc1_sub[t + 1] = Eigen::VectorXd();
-//   }
-// }
 
 inline void CDVineRegSelector::update_hfunc2(VineFitTemporaries& fit,
                                              size_t t,

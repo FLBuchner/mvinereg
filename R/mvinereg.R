@@ -73,7 +73,7 @@ mvinereg <- function(formula, data, family_set = "parametric", selcrit = "bic",
   var_types <- rep("c", d + p)
   var_types[sapply(mfx, is.ordered)] <- "d"
 
-  ## prepare fit controls (little hack calling bicop() for all checks)
+  # prepare fit controls (little hack calling bicop() for all checks)
   arg <- list(
     data = t(c(0.5, 0.5)),
     family_set = family_set,
@@ -91,8 +91,8 @@ mvinereg <- function(formula, data, family_set = "parametric", selcrit = "bic",
     modifyList(arg, list(...))
   )$controls
   ctrl$weights <- numeric()
+  
   # We assume no order given
-  # Can add given order later
   if (!uscale) {
     par_1d <- process_par_1d(mfx, par_1d)
     margins <- fit_margins_cpp(prep_for_kde1d(mfx),
