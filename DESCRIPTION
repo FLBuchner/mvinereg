@@ -1,0 +1,41 @@
+Package: mvinereg
+Type: Package
+Title: Multivariate Vine Regression
+Version: 0.1.0
+Authors@R: c(
+        person("Ferdinand", "Buchner",, "f.buchner@tum.de", role = c("aut", "cre"))
+        )
+Maintainer: Ferdinand Buchner <f.buchner@tum.de>
+Description: 
+  Implements multivariate vine regression models with
+  parametric or nonparametric pair-copulas.
+License: GPL-3
+Imports: 
+  rvinecopulib (>= 0.6.1.1.2), 
+  kde1d (>= 1.0.2),
+  Rcpp,
+  assertthat
+LinkingTo: 
+  rvinecopulib, 
+  RcppEigen, 
+  Rcpp, 
+  BH,
+  wdm,
+  RcppThread,
+  kde1d
+RoxygenNote: 7.3.2
+Roxygen: list(markdown = TRUE)
+Suggests: 
+  knitr,
+  rmarkdown,
+  ggplot2,
+  AppliedPredictiveModeling,
+  quantreg,
+  tidyr,
+  dplyr,
+  purrr,
+  scales,
+  mgcv,
+  testthat,
+  covr
+Encoding: UTF-8
