@@ -17,7 +17,8 @@ mvinereg(
 )
 }
 \arguments{
-\item{formula}{an object of class "formula"; same as \code{\link[=lm]{lm()}}.}
+\item{formula}{an object of class "formula" with at least two numeric
+responses and at least one predictor.}
 
 \item{data}{data frame (or object coercible by \code{\link[=as.data.frame]{as.data.frame()}}) containing
 the variables in the model.}
@@ -25,8 +26,8 @@ the variables in the model.}
 \item{family_set}{see \code{family_set} argument of \code{\link[rvinecopulib:bicop]{rvinecopulib::bicop()}}.}
 
 \item{selcrit}{selection criterion based on conditional log-likelihood.
-\code{"loglik"} (default) imposes no correction; other choices are
-\code{"aic"} and \code{"bic"}.}
+\code{"bic"} is the default; other choices are \code{"aic"} and
+\code{"loglik"}, which imposes no correction.}
 
 \item{par_1d}{list of options passed to \code{\link[kde1d:kde1d]{kde1d::kde1d()}}, must be one value
 for each margin.}
@@ -50,9 +51,12 @@ An object of class mvinereg. It is a list containing the elements
 vine.} \item{stats}{fit statistics such as conditional
 log-likelihood/AIC/BIC and p-values for each covariate's contribution.}
 \item{order}{order of the covariates chosen by the variable selection
-algorithm.} \item{selected_vars}{indices of selected variables.} }
-\code{summary.mvinereg()} shows the contribution of each selected variable with
-the associated p-value derived from a likelihood ratio test.
+algorithm.} \item{selected_vars}{indices of selected variables.}
+\item{predictor_schema}{metadata used to reproduce factor expansion for
+new data.} }
+\code{summary.mvinereg()} shows the response margins, each selected variable,
+and the response-vine contribution. Predictor p-values use a likelihood
+ratio approximation; margin and response-vine p-values are not reported.
 }
 \description{
 Sequential estimation of a single multivariate vine regression model.

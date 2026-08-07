@@ -159,23 +159,29 @@ inline CDVineRegSelector::CDVineRegSelector(
 
 inline void CDVineRegSelector::select_model()
 {
-  std::mutex m; // required to synchronize write/reads to the selector
   auto num_threads = controls_.get_num_threads();
   RcppThread::ThreadPool pool(num_threads > 1 ? num_threads : 0);
   controls_.set_num_threads(0);
   while (fit_.selected_vars.size() < p_) {
-    auto old_fit = fit_;  // fix current model (fit_ will be modified below)
-    auto fit_replace_if_better = [&](size_t var) {
-      VineFitTemporaries new_fit = old_fit;
-      this->extend_fit(new_fit, var);
-      // continue
-      std::lock_guard<std::mutex> lk(m);  // synchronize
-      if (new_fit.crit > fit_.crit) {
-        fit_ = std::move(new_fit);
-      }
+    auto old_fit = fit_;
+    std::vector<VineFitTemporaries> candidates(
+      old_fit.remaining_vars.size(), old_fit
+    );
+    std::vector<size_t> candidate_ids(old_fit.remaining_vars.size());
+    for (size_t i = 0; i < candidate_ids.size(); ++i)
+      candidate_ids[i] = i;
+    auto fit_candidate = [&](size_t i) {
+      this->extend_fit(candidates[i], old_fit.remaining_vars[i]);
     };
-    pool.map(fit_replace_if_better, old_fit.remaining_vars);
+    pool.map(fit_candidate, candidate_ids);
     pool.wait();
+
+    // Select serially so exact ties are resolved by predictor order rather
+    // than by thread completion order.
+    for (size_t i = 0; i < candidates.size(); ++i) {
+      if (candidates[i].crit > fit_.crit)
+        fit_ = std::move(candidates[i]);
+    }
 
     if (fit_.selected_vars == old_fit.selected_vars)
       break;  // could not improve the selection criterion
@@ -407,6 +413,8 @@ void CDVineRegSelector::update_hfuncs(VineFitTemporaries& fit,
 
 void CDVineRegSelector::shift_hfunc2s(VineFitTemporaries& fit) const
 {
+  if (fit.dfit.hfunc2.empty())
+    return;
   // all trees have been fit
   // shift hfunc2 entries into correct tree level
   std::rotate(

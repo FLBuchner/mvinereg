@@ -77,6 +77,14 @@ select_cdvine_cpp(const Eigen::MatrixXd& data,
                   const std::vector<std::string>& var_types,
                   size_t d)
 {
+  if (d < 2)
+    throw std::runtime_error("at least two response variables are required.");
+  if (var_types.size() <= d)
+    throw std::runtime_error("at least one predictor variable is required.");
+  if ((static_cast<size_t>(data.cols()) != var_types.size()) &&
+      (static_cast<size_t>(data.cols()) != 2 * var_types.size()))
+    throw std::runtime_error("data and variable type dimensions are incompatible.");
+
   // set up the cpp fit controls from all the arguments ------
   std::vector<BicopFamily> fam_set(family_set.size());
   for (unsigned int fam = 0; fam < fam_set.size(); ++fam) {
