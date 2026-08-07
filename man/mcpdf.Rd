@@ -9,8 +9,8 @@ mcpdf(object, newdata, cores = 1)
 \arguments{
 \item{object}{an object of class \code{mvinereg}.}
 
-\item{newdata}{data.frame of new response and covariate values for which to
-compute the bivariate conditional density.}
+\item{newdata}{data.frame containing the response values and the source
+predictors selected by the model. Unselected predictors may be omitted.}
 
 \item{cores}{integer; the number of cores to use for computations.}
 }

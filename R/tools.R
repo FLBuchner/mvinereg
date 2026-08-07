@@ -1,20 +1,91 @@
-#' @importFrom stats model.matrix
 #' @noRd
-expand_factors <- function(data) {
-  if (is.data.frame(data)) {
-    data <- lapply(data, function(x) {
-      if (is.numeric(x) | is.ordered(x)) {
-        return(x)
+expand_predictors <- function(data, reserved_names = character()) {
+  data <- as.data.frame(data, check.names = FALSE)
+  schema <- vector("list", ncol(data))
+  raw_names <- character()
+  values <- list()
+
+  for (i in seq_along(data)) {
+    x <- data[[i]]
+    source_name <- names(data)[i]
+    if (is.numeric(x) || is.ordered(x)) {
+      expanded <- list(x)
+      candidate_names <- source_name
+    } else if (is.factor(x)) {
+      levels_x <- levels(x)
+      if (length(levels_x) < 2L)
+        stop("factor predictor '", source_name,
+             "' must have at least two levels")
+      expanded <- lapply(seq.int(2L, length(levels_x)), function(k) {
+        ordered(as.integer(x) == k, levels = c(FALSE, TRUE),
+                labels = c("0", "1"))
+      })
+      candidate_names <- if (length(levels_x) == 2L) {
+        source_name
+      } else {
+        paste(source_name, levels_x[-1L], sep = "::")
       }
-      lvs <- levels(x)
-      x <- model.matrix(~x)[, -1, drop = FALSE]
-      x <- as.data.frame(x)
-      x <- lapply(x, function(y) ordered(y, levels = 0:1))
-      names(x) <- lvs[-1]
-      x
-    })
+    } else {
+      stop("predictor '", source_name,
+           "' must be numeric, ordered, or a factor")
+    }
+
+    first <- length(values) + 1L
+    values <- c(values, expanded)
+    raw_names <- c(raw_names, candidate_names)
+    schema[[i]] <- list(
+      source_name = source_name,
+      class = class(x)[1L],
+      levels = if (is.factor(x)) levels(x) else NULL,
+      columns = seq.int(first, length(values))
+    )
   }
-  as.data.frame(data)
+
+  expanded_names <- make.unique(c(reserved_names, raw_names), sep = "..")
+  expanded_names <- tail(expanded_names, length(raw_names))
+  names(values) <- expanded_names
+  for (i in seq_along(schema)) {
+    schema[[i]]$expanded_names <- expanded_names[schema[[i]]$columns]
+  }
+  names(schema) <- names(data)
+
+  list(
+    data = as.data.frame(values, check.names = FALSE),
+    schema = schema
+  )
+}
+
+apply_predictor_schema <- function(data, schema, required_sources) {
+  data <- as.data.frame(data, check.names = FALSE)
+  missing <- setdiff(required_sources, names(data))
+  if (length(missing))
+    stop("'newdata' is missing variables ", paste(missing, collapse = ", "))
+
+  values <- list()
+  for (source_name in required_sources) {
+    spec <- schema[[source_name]]
+    x <- data[[source_name]]
+    if (!identical(class(x)[1L], spec$class))
+      stop("variable '", source_name, "' has class ", class(x)[1L],
+           "; expected ", spec$class, call. = FALSE)
+    if (!is.null(spec$levels) && !identical(levels(x), spec$levels))
+      stop("factor predictor '", source_name,
+           "' has levels incompatible with the fitted model", call. = FALSE)
+
+    if (is.factor(x) && !is.ordered(x)) {
+      expanded <- lapply(seq.int(2L, length(spec$levels)), function(k) {
+        ordered(as.integer(x) == k, levels = c(FALSE, TRUE),
+                labels = c("0", "1"))
+      })
+    } else {
+      expanded <- list(x)
+    }
+    names(expanded) <- spec$expanded_names
+    values <- c(values, expanded)
+  }
+  if (!length(values))
+    return(data.frame(row.names = seq_len(nrow(data))))
+  as.data.frame(values, check.names = FALSE)
 }
 
 process_par_1d <- function(data, pars) {
@@ -160,33 +231,38 @@ truncate_u <- function(u) {
 #' brings newdata in a format appropriate for applying rvinecopulib functions.
 #' @noRd
 prepare_newdata <- function(newdata, object, use_response = FALSE) {
-  newdata <- as.data.frame(newdata)
-  if (!use_response) {
-    object$model_frame <- object$model_frame[-1]
-    vars <- names(object$model_frame)
-  } else {
-    d <- ncol(model.extract(object$model_frame, "response"))
-    response_order <- object$vine$structure$order[1:d]
-    vars <- c(colnames(model.extract(object$model_frame, "response"))[response_order],
-              names(object$model_frame)[-1])
-  }
-  check_newdata(newdata, object, vars, use_response)
-  # factors must be expanded to dummy numeric variables
-  newdata <- expand_factors(newdata)
-  newdata <- remove_unused(newdata, object, use_response)
-}
+  newdata <- as.data.frame(newdata, check.names = FALSE)
+  response <- model.extract(object$model_frame, "response")
+  response_names <- colnames(response)
+  selected_names <- object$order[order(object$selected_vars)]
+  required_sources <- names(Filter(
+    function(spec) any(spec$expanded_names %in% selected_names),
+    object$predictor_schema
+  ))
+  required <- c(if (use_response) response_names, required_sources)
+  check_var_availability(newdata, required)
 
-#' checks if newdata has appropriate columns and sorts according to the order
-#' used for fitting.
-#' @noRd
-check_newdata <- function(newdata, object, vars, use_response) {
-  check_var_availability(newdata, vars)
-  d <- ncol(model.extract(object$model_frame, "response"))
-  # the check_x functions expect variables in newdata and model_frame in
-  # the same order
-  newdata <- newdata[vars]
-  check_types(newdata, object$model_frame, use_response, d)
-  check_levels(newdata, object$model_frame)
+  if (use_response) {
+    for (i in seq_along(response_names)) {
+      actual <- class(newdata[[response_names[i]]])[1L]
+      expected <- class(response[, i])[1L]
+      if (!identical(actual, expected))
+        stop("response '", response_names[i], "' has class ", actual,
+             "; expected ", expected, call. = FALSE)
+    }
+  }
+
+  predictors <- apply_predictor_schema(
+    newdata,
+    object$predictor_schema,
+    required_sources
+  )
+  predictors <- predictors[, selected_names, drop = FALSE]
+  if (use_response) {
+    cbind(newdata[, response_names, drop = FALSE], predictors)
+  } else {
+    predictors
+  }
 }
 
 #' checks if all *selected* covariates are in newdata.
@@ -197,73 +273,4 @@ check_var_availability <- function(newdata, vars) {
     vars_missing <- paste(vars[is.na(vars_avail)], collapse = ", ")
     stop("'newdata' is missing variables ", vars_missing)
   }
-}
-
-#' checks if variable types are equal in original data and new data.
-#' @importFrom utils capture.output
-#' @noRd
-check_types <- function(actual, expected, use_response, d) {
-  different_type <- sapply(
-    seq_along(actual),
-    function(i) {
-      if (use_response) {
-        if (i > d) {
-          return(!identical(class(actual[[i]])[1], class(expected[[i - d + 1]])[1]))
-        } else {
-          return(!identical(class(actual[[i]])[1], class(expected[[1]][i])[1]))
-        }
-      } else {
-        return(!identical(class(actual[[i]])[1], class(expected[[i]])[1]))
-      }
-    }
-  )
-  if (any(different_type)) {
-    errors <- data.frame(
-      expected = sapply(actual[different_type], function(x) class(x)[1]),
-      actual = sapply(expected[different_type], function(x) class(x)[1])
-    )
-    errors <- paste(capture.output(print(errors)), collapse = "\n")
-    stop("some columns have incorrect type:\n", errors, call. = FALSE)
-  }
-}
-
-#' checks if factor levels are equal in original data and new data.
-#' @noRd
-check_levels <- function(actual, expected) {
-  # only check factors
-  actual <- actual[sapply(actual, is.factor)]
-  expected <- expected[sapply(expected, is.factor)]
-  if (length(expected) == 0) {
-    return(TRUE)
-  }
-  
-  different_levels <- sapply(
-    seq_along(actual),
-    function(i) !identical(levels(actual[[i]]), levels(expected[[i]]))
-  )
-  if (any(different_levels)) {
-    errors <- data.frame(
-      expected = sapply(
-        actual[different_levels],
-        function(x) paste(levels(x), collapse = ",")
-      ),
-      actual = sapply(
-        expected[different_levels],
-        function(x) paste(levels(x), collapse = ",")
-      )
-    )
-    errors <- paste(capture.output(print(errors)), collapse = "\n")
-    stop("some factors have incorrect levels\n", errors, call. = FALSE)
-  }
-}
-
-#' removes unused variables and returns newdata in the order used for fitting.
-#' @noRd
-remove_unused <- function(newdata, object, use_response = FALSE) {
-  # x must be sorted in the order of the data used for fitting
-  fit_order <- object$order[order(object$selected_vars)]
-  if (use_response) {
-    fit_order <- c(colnames(model.extract(object$model_frame, "response")), fit_order)
-  }
-  newdata[, fit_order, drop = FALSE]
 }

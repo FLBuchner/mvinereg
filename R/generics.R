@@ -2,7 +2,9 @@
 print.mvinereg <- function(x, ...) {
   cat("multivariate vine regression model: ")
   n_predictors <- length(x$order)
-  if (n_predictors <= 10) {
+  if (n_predictors == 0L) {
+    predictors <- "<none>"
+  } else if (n_predictors <= 10) {
     predictors <- paste(x$order, collapse = ", ")
   } else {
     predictors <- paste(x$order[1:10], collapse = ", ")
@@ -18,9 +20,8 @@ print.mvinereg <- function(x, ...) {
 
 #' @export
 summary.mvinereg <- function(object, ...) {
-  names <- colnames(model.extract(object$model_frame, "response"))
   data.frame(
-    var = c(paste(names, collapse = ", "), object$order),
+    var = object$stats$var_labels,
     edf = round(object$stats$var_edf, ...),
     cll = round(object$stats$var_cll, ...),
     caic = round(object$stats$var_caic, ...),
