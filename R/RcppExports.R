@@ -12,3 +12,4 @@ select_cdvine_cpp <- function(data, family_set, par_method, nonpar_method, mult,
 m_cond_dens_cpp <- function(u, vinecop_r, n_responses, num_threads) {
     .Call(`_mvinereg_m_cond_dens_cpp`, u, vinecop_r, n_responses, num_threads)
 }
+
