@@ -75,7 +75,8 @@ select_cdvine_cpp(const Eigen::MatrixXd& data,
                   bool preselect_families,
                   size_t cores,
                   const std::vector<std::string>& var_types,
-                  size_t d)
+                  size_t d,
+                  std::string selection_method)
 {
   if (d < 2)
     throw std::runtime_error("at least two response variables are required.");
@@ -84,6 +85,8 @@ select_cdvine_cpp(const Eigen::MatrixXd& data,
   if ((static_cast<size_t>(data.cols()) != var_types.size()) &&
       (static_cast<size_t>(data.cols()) != 2 * var_types.size()))
     throw std::runtime_error("data and variable type dimensions are incompatible.");
+  if (selection_method != "response_edges" && selection_method != "full_vine")
+    throw std::runtime_error("unknown selection method.");
 
   // set up the cpp fit controls from all the arguments ------
   std::vector<BicopFamily> fam_set(family_set.size());
@@ -110,7 +113,9 @@ select_cdvine_cpp(const Eigen::MatrixXd& data,
                                    false);
   
   // select the model -----------------------------------------
-  mvinereg::CDVineRegSelector selector(data, var_types, controls, vine_controls, d);
+  mvinereg::CDVineRegSelector selector(
+    data, var_types, controls, vine_controls, d, selection_method
+  );
   selector.select_model();
   auto selected_vars = selector.get_selected_vars();
   auto pcs = selector.get_pcs();
@@ -165,8 +170,33 @@ select_cdvine_cpp(const Eigen::MatrixXd& data,
   for (auto& v : selected_vars) // R indexing starts at 1
     v++;
 
-  return Rcpp::List::create(Rcpp::Named("vine") = vinecop_r,
-                            Rcpp::Named("selected_vars") = selected_vars);
+  auto trace_cpp = selector.get_selection_trace();
+  Rcpp::IntegerVector trace_step(trace_cpp.size());
+  Rcpp::IntegerVector trace_candidate(trace_cpp.size());
+  Rcpp::NumericVector trace_baseline(trace_cpp.size());
+  Rcpp::NumericVector trace_score(trace_cpp.size());
+  Rcpp::LogicalVector trace_chosen(trace_cpp.size());
+  for (size_t i = 0; i < trace_cpp.size(); ++i) {
+    trace_step[i] = trace_cpp[i].step;
+    trace_candidate[i] = trace_cpp[i].candidate;
+    trace_baseline[i] = trace_cpp[i].baseline_score;
+    trace_score[i] = trace_cpp[i].candidate_score;
+    trace_chosen[i] = trace_cpp[i].chosen;
+  }
+  auto trace = Rcpp::DataFrame::create(
+    Rcpp::Named("step") = trace_step,
+    Rcpp::Named("candidate_index") = trace_candidate,
+    Rcpp::Named("baseline_score") = trace_baseline,
+    Rcpp::Named("candidate_score") = trace_score,
+    Rcpp::Named("chosen") = trace_chosen
+  );
+
+  return Rcpp::List::create(
+    Rcpp::Named("vine") = vinecop_r,
+    Rcpp::Named("selected_vars") = selected_vars,
+    Rcpp::Named("selection_score") = selector.get_selection_score(),
+    Rcpp::Named("selection_trace") = trace
+  );
 }
 
 // [[Rcpp::export]]

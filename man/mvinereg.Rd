@@ -13,7 +13,9 @@ mvinereg(
   weights = numeric(),
   cores = 1,
   ...,
-  uscale = FALSE
+  uscale = FALSE,
+  selection_method = c("response_edges", "full_vine"),
+  trace = 0
 )
 }
 \arguments{
@@ -40,6 +42,14 @@ for each margin.}
 
 \item{uscale}{if TRUE, mvinereg assumes that marginal distributions have been
 taken care of in a preliminary step.}
+
+\item{selection_method}{method used to score covariate candidates. The
+default, \code{"response_edges"}, scores the newly fitted response edges;
+\code{"full_vine"} additionally refits and scores the response vine for
+every candidate.}
+
+\item{trace}{non-negative numeric value. If positive, print candidate scores
+and the selected candidate at each selection step.}
 }
 \value{
 An object of class mvinereg. It is a list containing the elements
@@ -52,6 +62,9 @@ vine.} \item{stats}{fit statistics such as conditional
 log-likelihood/AIC/BIC and p-values for each covariate's contribution.}
 \item{order}{order of the covariates chosen by the variable selection
 algorithm.} \item{selected_vars}{indices of selected variables.}
+\item{selection_method}{candidate-scoring method used for the fit.}
+\item{selection_score}{final value of the higher-is-better selection
+score.} \item{selection_trace}{candidate scores and choices at each step.}
 \item{predictor_schema}{metadata used to reproduce factor expansion for
 new data.} }
 \code{summary.mvinereg()} shows the response margins, each selected variable,
@@ -74,5 +87,13 @@ data(data)
 
 # inspect model
 summary(fit)
+
+# compare candidate-scoring approaches
+fit_full <- mvinereg(cbind(U1, U2, U3) ~ U4 + U5 + U6,
+                     data = data, family_set = "parametric",
+                     selcrit = "bic", uscale = TRUE,
+                     selection_method = "full_vine", trace = 1)
+fit$order
+fit_full$order
 
 }

@@ -32,8 +32,8 @@ BEGIN_RCPP
 END_RCPP
 }
 // select_cdvine_cpp
-Rcpp::List select_cdvine_cpp(const Eigen::MatrixXd& data, std::vector<std::string> family_set, std::string par_method, std::string nonpar_method, double mult, std::string selcrit, const Eigen::VectorXd& weights, double psi0, bool preselect_families, size_t cores, const std::vector<std::string>& var_types, size_t d);
-RcppExport SEXP _mvinereg_select_cdvine_cpp(SEXP dataSEXP, SEXP family_setSEXP, SEXP par_methodSEXP, SEXP nonpar_methodSEXP, SEXP multSEXP, SEXP selcritSEXP, SEXP weightsSEXP, SEXP psi0SEXP, SEXP preselect_familiesSEXP, SEXP coresSEXP, SEXP var_typesSEXP, SEXP dSEXP) {
+Rcpp::List select_cdvine_cpp(const Eigen::MatrixXd& data, std::vector<std::string> family_set, std::string par_method, std::string nonpar_method, double mult, std::string selcrit, const Eigen::VectorXd& weights, double psi0, bool preselect_families, size_t cores, const std::vector<std::string>& var_types, size_t d, std::string selection_method);
+RcppExport SEXP _mvinereg_select_cdvine_cpp(SEXP dataSEXP, SEXP family_setSEXP, SEXP par_methodSEXP, SEXP nonpar_methodSEXP, SEXP multSEXP, SEXP selcritSEXP, SEXP weightsSEXP, SEXP psi0SEXP, SEXP preselect_familiesSEXP, SEXP coresSEXP, SEXP var_typesSEXP, SEXP dSEXP, SEXP selection_methodSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -49,7 +49,8 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< size_t >::type cores(coresSEXP);
     Rcpp::traits::input_parameter< const std::vector<std::string>& >::type var_types(var_typesSEXP);
     Rcpp::traits::input_parameter< size_t >::type d(dSEXP);
-    rcpp_result_gen = Rcpp::wrap(select_cdvine_cpp(data, family_set, par_method, nonpar_method, mult, selcrit, weights, psi0, preselect_families, cores, var_types, d));
+    Rcpp::traits::input_parameter< std::string >::type selection_method(selection_methodSEXP);
+    rcpp_result_gen = Rcpp::wrap(select_cdvine_cpp(data, family_set, par_method, nonpar_method, mult, selcrit, weights, psi0, preselect_families, cores, var_types, d, selection_method));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -70,7 +71,7 @@ END_RCPP
 
 static const R_CallMethodDef CallEntries[] = {
     {"_mvinereg_fit_margins_cpp", (DL_FUNC) &_mvinereg_fit_margins_cpp, 9},
-    {"_mvinereg_select_cdvine_cpp", (DL_FUNC) &_mvinereg_select_cdvine_cpp, 12},
+    {"_mvinereg_select_cdvine_cpp", (DL_FUNC) &_mvinereg_select_cdvine_cpp, 13},
     {"_mvinereg_m_cond_dens_cpp", (DL_FUNC) &_mvinereg_m_cond_dens_cpp, 4},
     {NULL, NULL, 0}
 };

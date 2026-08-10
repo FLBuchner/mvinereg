@@ -52,6 +52,15 @@ struct VineFitTemporaries
   double crit;
 };
 
+struct SelectionTraceRow
+{
+  size_t step;
+  size_t candidate;
+  double baseline_score;
+  double candidate_score;
+  bool chosen;
+};
+
 class CDVineRegSelector
 {
 public:
@@ -59,7 +68,8 @@ public:
                     const std::vector<std::string>& var_types,
                     const FitControlsBicop& controls,
                     const FitControlsVinecop& vine_controls,
-                    const size_t& d_);
+                    const size_t& d_,
+                    const std::string& selection_method);
 
   void select_model();
   std::vector<size_t> get_selected_vars() const { return fit_.selected_vars; }
@@ -67,6 +77,8 @@ public:
   Eigen::Matrix<size_t, Eigen::Dynamic, Eigen::Dynamic> get_vine_matrix() const {return vinecop_.get_matrix();}
   TriangularArray<size_t> get_vine_array() const {return vinecop_.get_struct_array(false);}
   std::vector<size_t> get_vine_order() const {return vinecop_.get_order();}
+  double get_selection_score() const { return selection_score_; }
+  std::vector<SelectionTraceRow> get_selection_trace() const { return selection_trace_; }
 
 private:
   void extend_fit(VineFitTemporaries& fit,
@@ -110,6 +122,10 @@ private:
                    size_t var) const;
   void update_status(VineFitTemporaries& fit,
                      size_t var) const;
+  Eigen::MatrixXd get_response_data(const VineFitTemporaries& fit) const;
+  Vinecop fit_response_vine(const VineFitTemporaries& fit,
+                            bool single_thread = false) const;
+  double score_response_vine(const Vinecop& vine) const;
 
   size_t d_;
   size_t p_;
@@ -117,9 +133,12 @@ private:
   std::vector<std::string> var_types_;
   FitControlsBicop controls_;
   FitControlsVinecop vine_controls_;
+  std::string selection_method_;
   VineFitTemporaries fit_;
   std::vector<std::vector<Bicop>> pcs_; // Becomes list of fitted pair copulas
   Vinecop vinecop_;
+  double selection_score_;
+  std::vector<SelectionTraceRow> selection_trace_;
 };
 
 inline CDVineRegSelector::CDVineRegSelector(
@@ -127,14 +146,17 @@ inline CDVineRegSelector::CDVineRegSelector(
     const std::vector<std::string>& var_types,
     const FitControlsBicop& controls,
     const FitControlsVinecop& vine_controls,
-    const size_t& d)
+    const size_t& d,
+    const std::string& selection_method)
   : d_(d)
   , p_(var_types.size() - d_)
   , data_(data)
   , var_types_(var_types)
   , controls_(controls)
   , vine_controls_(vine_controls)
+  , selection_method_(selection_method)
   , vinecop_(RVineStructure(d_, 0))
+  , selection_score_(0.0)
 {
   fit_.remaining_vars = tools_stl::seq_int(d_, p_);
   fit_.selected_vars.reserve(p_);
@@ -162,25 +184,67 @@ inline void CDVineRegSelector::select_model()
   auto num_threads = controls_.get_num_threads();
   RcppThread::ThreadPool pool(num_threads > 1 ? num_threads : 0);
   controls_.set_num_threads(0);
+  if (selection_method_ == "full_vine") {
+    vinecop_ = this->fit_response_vine(fit_, true);
+    selection_score_ = this->score_response_vine(vinecop_);
+  }
   while (fit_.selected_vars.size() < p_) {
     auto old_fit = fit_;
     std::vector<VineFitTemporaries> candidates(
       old_fit.remaining_vars.size(), old_fit
     );
     std::vector<size_t> candidate_ids(old_fit.remaining_vars.size());
+    std::vector<Vinecop> candidate_vines(
+      old_fit.remaining_vars.size(), Vinecop(RVineStructure(d_, 0))
+    );
+    std::vector<double> candidate_scores(old_fit.remaining_vars.size());
     for (size_t i = 0; i < candidate_ids.size(); ++i)
       candidate_ids[i] = i;
     auto fit_candidate = [&](size_t i) {
-      this->extend_fit(candidates[i], old_fit.remaining_vars[i]);
+      try {
+        this->extend_fit(candidates[i], old_fit.remaining_vars[i]);
+        candidate_scores[i] = candidates[i].crit;
+        if (selection_method_ == "full_vine") {
+          candidate_vines[i] = this->fit_response_vine(candidates[i], true);
+          candidate_scores[i] += this->score_response_vine(candidate_vines[i]);
+        }
+      } catch (const std::exception& e) {
+        throw std::runtime_error(
+          "selection step " + std::to_string(old_fit.selected_vars.size() + 1) +
+          ", candidate " + std::to_string(old_fit.remaining_vars[i] + 1) +
+          ": " + e.what()
+        );
+      }
     };
     pool.map(fit_candidate, candidate_ids);
     pool.wait();
 
     // Select serially so exact ties are resolved by predictor order rather
     // than by thread completion order.
+    const double baseline = selection_method_ == "full_vine" ?
+      selection_score_ : fit_.crit;
+    double best_score = baseline;
+    size_t best = candidates.size();
     for (size_t i = 0; i < candidates.size(); ++i) {
-      if (candidates[i].crit > fit_.crit)
-        fit_ = std::move(candidates[i]);
+      if (candidate_scores[i] > best_score) {
+        best_score = candidate_scores[i];
+        best = i;
+      }
+    }
+    for (size_t i = 0; i < candidates.size(); ++i) {
+      selection_trace_.push_back(SelectionTraceRow{
+        old_fit.selected_vars.size() + 1,
+        old_fit.remaining_vars[i] + 1,
+        baseline,
+        candidate_scores[i],
+        i == best
+      });
+    }
+    if (best < candidates.size()) {
+      fit_ = std::move(candidates[best]);
+      selection_score_ = best_score;
+      if (selection_method_ == "full_vine")
+        vinecop_ = std::move(candidate_vines[best]);
     }
 
     if (fit_.selected_vars == old_fit.selected_vars)
@@ -197,15 +261,10 @@ inline void CDVineRegSelector::select_model()
   pool.join();
   controls_.set_num_threads(num_threads);
   
-  // Fit an R-vine copula to pseudo data
-  Eigen::MatrixXd pseudo_dat(data_.rows(), d_);
-  for (size_t r = 0; r < d_; r++) {
-    pseudo_dat.col(r) = fit_.cfit.hfunc2[r];
+  if (selection_method_ == "response_edges") {
+    vinecop_ = this->fit_response_vine(fit_);
+    selection_score_ = fit_.crit;
   }
-  
-  std::vector<std::string> vt(d_, "c");
-  vinecop_.set_var_types(vt);
-  vinecop_.select(pseudo_dat, vine_controls_);
   std::vector<std::vector<Bicop>> vine_pcs_;
   vine_pcs_ = vinecop_.get_all_pair_copulas();
   std::vector<size_t> order_ = vinecop_.get_order();
@@ -233,6 +292,43 @@ inline void CDVineRegSelector::select_model()
   pcs_.insert(pcs_.end(),
               vine_pcs_.begin(),
               vine_pcs_.end());
+}
+
+inline Eigen::MatrixXd CDVineRegSelector::get_response_data(
+    const VineFitTemporaries& fit) const
+{
+  Eigen::MatrixXd pseudo_dat(data_.rows(), d_);
+  for (size_t r = 0; r < d_; r++)
+    pseudo_dat.col(r) = fit.cfit.hfunc2[r];
+  return pseudo_dat;
+}
+
+inline Vinecop CDVineRegSelector::fit_response_vine(
+    const VineFitTemporaries& fit, bool single_thread) const
+{
+  Vinecop vine(RVineStructure(d_, 0));
+  vine.set_var_types(std::vector<std::string>(d_, "c"));
+  auto controls = vine_controls_;
+  if (single_thread)
+    controls.set_num_threads(0);
+  vine.select(this->get_response_data(fit), controls);
+  return vine;
+}
+
+inline double CDVineRegSelector::score_response_vine(const Vinecop& vine) const
+{
+  double score = 0.0;
+  for (const auto& tree : vine.get_all_pair_copulas()) {
+    for (const auto& pc : tree) {
+      if (controls_.get_selection_criterion() == "loglik")
+        score += pc.get_loglik();
+      if (controls_.get_selection_criterion() == "aic")
+        score -= pc.get_aic();
+      if (controls_.get_selection_criterion() == "bic")
+        score -= pc.get_bic();
+    }
+  }
+  return score;
 }
 
 inline void CDVineRegSelector::extend_fit(VineFitTemporaries& fit,

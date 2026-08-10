@@ -5,11 +5,10 @@ fit_margins_cpp <- function(data, nlevels, mult, xmin, xmax, bw, deg, weights, n
     .Call(`_mvinereg_fit_margins_cpp`, data, nlevels, mult, xmin, xmax, bw, deg, weights, num_threads)
 }
 
-select_cdvine_cpp <- function(data, family_set, par_method, nonpar_method, mult, selcrit, weights, psi0, preselect_families, cores, var_types, d) {
-    .Call(`_mvinereg_select_cdvine_cpp`, data, family_set, par_method, nonpar_method, mult, selcrit, weights, psi0, preselect_families, cores, var_types, d)
+select_cdvine_cpp <- function(data, family_set, par_method, nonpar_method, mult, selcrit, weights, psi0, preselect_families, cores, var_types, d, selection_method) {
+    .Call(`_mvinereg_select_cdvine_cpp`, data, family_set, par_method, nonpar_method, mult, selcrit, weights, psi0, preselect_families, cores, var_types, d, selection_method)
 }
 
 m_cond_dens_cpp <- function(u, vinecop_r, n_responses, num_threads) {
     .Call(`_mvinereg_m_cond_dens_cpp`, u, vinecop_r, n_responses, num_threads)
 }
-

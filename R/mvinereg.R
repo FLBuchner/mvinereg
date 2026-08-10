@@ -17,6 +17,12 @@
 #' @param ... further arguments passed to [rvinecopulib::bicop()].
 #' @param uscale if TRUE, mvinereg assumes that marginal distributions have been
 #'   taken care of in a preliminary step.
+#' @param selection_method method used to score covariate candidates. The
+#'   default, \code{"response_edges"}, scores the newly fitted response edges;
+#'   \code{"full_vine"} additionally refits and scores the response vine for
+#'   every candidate.
+#' @param trace non-negative numeric value. If positive, print candidate scores
+#'   and the selected candidate at each selection step.
 #'
 #' @return An object of class mvinereg. It is a list containing the elements
 #'   \describe{ \item{formula}{the formula used for the fit.}
@@ -28,6 +34,9 @@
 #'   log-likelihood/AIC/BIC and p-values for each covariate's contribution.}
 #'   \item{order}{order of the covariates chosen by the variable selection
 #'   algorithm.} \item{selected_vars}{indices of selected variables.}
+#'   \item{selection_method}{candidate-scoring method used for the fit.}
+#'   \item{selection_score}{final value of the higher-is-better selection
+#'   score.} \item{selection_trace}{candidate scores and choices at each step.}
 #'   \item{predictor_schema}{metadata used to reproduce factor expansion for
 #'   new data.} }
 #'   `summary.mvinereg()` shows the response margins, each selected variable,
@@ -47,6 +56,14 @@
 #'
 #' # inspect model
 #' summary(fit)
+#'
+#' # compare candidate-scoring approaches
+#' fit_full <- mvinereg(cbind(U1, U2, U3) ~ U4 + U5 + U6,
+#'                      data = data, family_set = "parametric",
+#'                      selcrit = "bic", uscale = TRUE,
+#'                      selection_method = "full_vine", trace = 1)
+#' fit$order
+#' fit_full$order
 #' 
 #' @export
 #'
@@ -58,7 +75,13 @@
 #' @useDynLib mvinereg, .registration = TRUE
 mvinereg <- function(formula, data, family_set = "parametric", selcrit = "bic",
                      par_1d = list(), weights = numeric(),
-                     cores = 1, ..., uscale = FALSE) {
+                     cores = 1, ..., uscale = FALSE,
+                     selection_method = c("response_edges", "full_vine"),
+                     trace = 0) {
+  selection_method <- match.arg(selection_method)
+  if (!is.numeric(trace) || length(trace) != 1L || is.na(trace) ||
+      !is.finite(trace) || trace < 0)
+    stop("'trace' must be a finite, non-negative numeric scalar")
   # remove unused variables
   if (!missing(data)) {
     mf <- model.frame(formula, data)
@@ -132,10 +155,37 @@ mvinereg <- function(formula, data, family_set = "parametric", selcrit = "bic",
   
   args <- modifyList(
     ctrl,
-    list(data = u, var_types = var_types, cores = cores, weights = weights, d = d)#, structure = structure)
+    list(data = u, var_types = var_types, cores = cores, weights = weights,
+         d = d, selection_method = selection_method)
   )
 
-  fit <- do.call(select_cdvine_cpp, args)
+  fit <- tryCatch(
+    do.call(select_cdvine_cpp, args),
+    error = function(e) {
+      msg <- conditionMessage(e)
+      match <- regexec("candidate ([0-9]+)", msg)
+      hit <- regmatches(msg, match)[[1L]]
+      if (length(hit) == 2L) {
+        index <- as.integer(hit[2L])
+        if (!is.na(index) && index >= 1L && index <= ncol(mfx))
+          msg <- sub(hit[1L], paste0(hit[1L], " [", colnames(mfx)[index], "]"),
+                     msg, fixed = TRUE)
+      }
+      stop(msg, call. = FALSE)
+    }
+  )
+
+  selection_trace <- fit$selection_trace
+  selection_trace$candidate <- colnames(mfx)[selection_trace$candidate_index]
+  selection_trace$improvement <- selection_trace$candidate_score -
+    selection_trace$baseline_score
+  selection_trace$selection_method <- selection_method
+  selection_trace <- selection_trace[c(
+    "step", "candidate_index", "candidate", "baseline_score",
+    "candidate_score", "improvement", "chosen", "selection_method"
+  )]
+  if (trace > 0)
+    print_selection_trace(selection_trace, selcrit)
 
   if (!uscale)
     margins <- margins[c(1:d, sort(fit$selected_vars))] # other margins useless
@@ -149,8 +199,35 @@ mvinereg <- function(formula, data, family_set = "parametric", selcrit = "bic",
     selected_vars = fit$selected_vars,
     var_nms = colnames(mfx),
     d = d,
-    predictor_schema = expanded$schema
+    predictor_schema = expanded$schema,
+    selection_method = selection_method,
+    selection_score = fit$selection_score,
+    selection_trace = selection_trace
   )
+}
+
+#' @noRd
+print_selection_trace <- function(x, selcrit) {
+  score_label <- switch(selcrit, loglik = "logLik", aic = "-AIC", bic = "-BIC")
+  for (step in unique(x$step)) {
+    rows <- x[x$step == step, , drop = FALSE]
+    cat("\nStep ", step, ": baseline ", score_label, " = ",
+        format(rows$baseline_score[1L], digits = 7L), "\n", sep = "")
+    tab <- data.frame(
+      Candidate = rows$candidate,
+      Score = rows$candidate_score,
+      Improvement = rows$improvement,
+      check.names = FALSE
+    )
+    print(tab, row.names = FALSE)
+    if (any(rows$chosen)) {
+      winner <- rows[which(rows$chosen)[1L], ]
+      cat("Selected: ", winner$candidate, " (", score_label, " = ",
+          format(winner$candidate_score, digits = 7L), ")\n", sep = "")
+    } else {
+      cat("No candidate improves the current score; stopping.\n")
+    }
+  }
 }
 
 #' @noRd
@@ -158,7 +235,8 @@ mvinereg <- function(formula, data, family_set = "parametric", selcrit = "bic",
 #' @importFrom rvinecopulib as_rvine_structure
 finalize_mvinereg_object <- function(formula, selcrit, model_frame, margins, vine,
                                      selected_vars, var_nms, d,
-                                     predictor_schema) {
+                                     predictor_schema, selection_method,
+                                     selection_score, selection_trace) {
   vine$names <- c(var_nms[1:d], var_nms[sort(selected_vars)])
   nobs <- nrow(model_frame)
   vine$nobs <- nobs
@@ -229,7 +307,10 @@ finalize_mvinereg_object <- function(formula, selcrit, model_frame, margins, vin
     stats = stats,
     order = var_nms[selected_vars],
     selected_vars = selected_vars,
-    predictor_schema = predictor_schema
+    predictor_schema = predictor_schema,
+    selection_method = selection_method,
+    selection_score = selection_score,
+    selection_trace = selection_trace
   )
   class(out) <- "mvinereg"
   out
