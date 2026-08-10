@@ -4,8 +4,8 @@
 #' of the responses \eqn{(V_1, \dots, V_d)} given covariates \eqn{\mathbf{U}}.
 #'
 #' @param object an object of class \code{mvinereg}.
-#' @param newdata data.frame of new response and covariate values for which to
-#'   compute the bivariate conditional density.
+#' @param newdata data.frame containing the response values and the source
+#'   predictors selected by the model. Unselected predictors may be omitted.
 #' @param cores integer; the number of cores to use for computations.
 #'
 #' @examples
